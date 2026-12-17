@@ -1,26 +1,42 @@
-# Download yostar wallpaper
+# Download Yostar Wallpaper
 
-## azurlane
+CLI tools to download official wallpapers from Yostar game websites with SQLite deduplication (pure-Go SQLite, no CGO required).
 
-install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/azurlane@latest`
+## Install & Usage
 
-use: `azurlane --path="something"`
+### Azur Lane
+- Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/azurlane@latest`
+- Run: `azurlane --path="AzurLane_Wallpaper"`
 
-## aethergazer
+### Aether Gazer
+- Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/aethergazer@latest`
+- Run: `aethergazer --path="AetherGazer_Wallpaper"`
 
-install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/aethergazer@latest`
+### Arknights
+- Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/arknights@latest`
+- Run: `arknights --path="Arknight_Wallpaper"`
 
-use: `aethergazer --path="something"`
+### Mahjong Soul
+- Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/mahjongsoul@latest`
+- Run: `mahjongsoul --path="MahjongSoul_Wallpaper"`
 
-## arknights
+## Configuration
 
-install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/arknights@latest`
+Settings are resolved in order: **CLI flags > OS environment variables > `.env` file > defaults**.
 
-use: `arknights --path="something"`
+| Flag | Env Var | Default | Description |
+| --- | --- | --- | --- |
+| `--path` | `YOSTAR_PATH` | `<Game>_Wallpaper` (under `$HOME`) | Output directory |
+| `--db` | `YOSTAR_DB_PATH` | `$HOME/yostar-gallery.db` | SQLite database path |
+| `--workers` | `YOSTAR_WORKERS` | `5` | Concurrent download workers |
+| `--queue` | `YOSTAR_QUEUE_SIZE` | `100` | Download queue buffer size |
+| `--timeout` | `YOSTAR_TIMEOUT` | `30s` | HTTP request timeout |
+| `--env-file` | — | auto-discovered `.env` | Explicit path to `.env` file |
 
-## majhongsoul
+See [.env.example](.env.example) for an example configuration file.
 
-install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/majhongsoul@latest`
+## Testing
 
-use: `majhongsoul --path="something"`
-
+```bash
+go test -race ./...
+```
