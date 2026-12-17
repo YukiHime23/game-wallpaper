@@ -117,3 +117,36 @@ func TestLoadWithEnv_ExplicitEnvFileAndErrors(t *testing.T) {
 	_, err = LoadWithEnv("mahjongsoul", []string{"--help"}, "MahjongSoul_Wallpaper", nil, home, cwd)
 	assert.ErrorIs(t, err, flag.ErrHelp)
 }
+
+func TestLoadWithEnvOptions_ExtraFlagsAndDynamicDefault(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	cwd := filepath.Join(root, "cwd")
+	require.NoError(t, os.MkdirAll(cwd, 0o755))
+
+	var comic bool
+	opts := Options{
+		ExtraFlags: func(fs *flag.FlagSet) {
+			fs.BoolVar(&comic, "comic", false, "Download comics")
+		},
+		DefaultFolder: func() string {
+			if comic {
+				return "AzurLane_Comic"
+			}
+			return "AzurLane_Wallpaper"
+		},
+	}
+
+	// With --comic and no --path, default switches to AzurLane_Comic.
+	cfg, err := LoadWithEnvOptions("azurlane", []string{"--comic"}, "AzurLane_Wallpaper", nil, home, cwd, opts)
+	require.NoError(t, err)
+	assert.True(t, comic)
+	assert.Equal(t, filepath.Join(home, "AzurLane_Comic"), cfg.OutputDir)
+
+	// Explicit --path overrides dynamic default even when --comic is set.
+	comic = false
+	cfgOverride, err := LoadWithEnvOptions("azurlane", []string{"--comic", "--path=CustomComic"}, "AzurLane_Wallpaper", nil, home, cwd, opts)
+	require.NoError(t, err)
+	assert.True(t, comic)
+	assert.Equal(t, filepath.Join(home, "CustomComic"), cfgOverride.OutputDir)
+}

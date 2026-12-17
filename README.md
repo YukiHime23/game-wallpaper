@@ -6,7 +6,8 @@ CLI tools to download official wallpapers from Yostar game websites with SQLite 
 
 ### Azur Lane
 - Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/azurlane@latest`
-- Run: `azurlane --path="AzurLane_Wallpaper"`
+- Run wallpapers: `azurlane --path="AzurLane_Wallpaper"`
+- Run 4-koma comics: `azurlane --comic` (defaults to `$HOME/AzurLane_Comic`, or pass `--path="AzurLane_Comic"`)
 
 ### Aether Gazer
 - Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/aethergazer@latest`

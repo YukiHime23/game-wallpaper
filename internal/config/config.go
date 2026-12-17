@@ -47,8 +47,19 @@ type Config struct {
 	EnvFile   string
 }
 
+// Options customizes flag registration and default resolution for a specific command.
+type Options struct {
+	ExtraFlags    func(fs *flag.FlagSet)
+	DefaultFolder func() string
+}
+
 // Load resolves configuration using the real OS environment, user home directory, and working directory.
 func Load(appName string, args []string, defaultFolder string) (Config, error) {
+	return LoadWithOptions(appName, args, defaultFolder, Options{})
+}
+
+// LoadWithOptions resolves configuration with command-specific flag and default options.
+func LoadWithOptions(appName string, args []string, defaultFolder string, opts Options) (Config, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return Config{}, fmt.Errorf("resolve user home directory: %w", err)
@@ -57,7 +68,7 @@ func Load(appName string, args []string, defaultFolder string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("resolve working directory: %w", err)
 	}
-	return LoadWithEnv(appName, args, defaultFolder, os.Getenv, homeDir, cwd)
+	return LoadWithEnvOptions(appName, args, defaultFolder, os.Getenv, homeDir, cwd, opts)
 }
 
 // LoadWithEnv resolves configuration with precedence: CLI flag > OS env > .env > default.
@@ -67,6 +78,18 @@ func LoadWithEnv(
 	defaultFolder string,
 	getenv func(string) string,
 	homeDir, cwd string,
+) (Config, error) {
+	return LoadWithEnvOptions(appName, args, defaultFolder, getenv, homeDir, cwd, Options{})
+}
+
+// LoadWithEnvOptions resolves configuration with command-specific options and injectable env/paths.
+func LoadWithEnvOptions(
+	appName string,
+	args []string,
+	defaultFolder string,
+	getenv func(string) string,
+	homeDir, cwd string,
+	opts Options,
 ) (Config, error) {
 	if getenv == nil {
 		getenv = func(string) string { return "" }
@@ -82,8 +105,19 @@ func LoadWithEnv(
 	timeoutFlag := fs.Duration("timeout", DefaultTimeout, "HTTP request timeout")
 	envFileFlag := fs.String("env-file", "", "Path to .env file")
 
+	if opts.ExtraFlags != nil {
+		opts.ExtraFlags(fs)
+	}
+
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
+	}
+
+	resolvedDefault := defaultFolder
+	if opts.DefaultFolder != nil {
+		if candidate := strings.TrimSpace(opts.DefaultFolder()); candidate != "" {
+			resolvedDefault = candidate
+		}
 	}
 
 	explicitFlags := make(map[string]bool)
@@ -96,7 +130,7 @@ func LoadWithEnv(
 		return Config{}, err
 	}
 
-	rawPath, pathSrc := pickString(explicitFlags["path"], *pathFlag, envPath, defaultFolder, getenv, envVars)
+	rawPath, pathSrc := pickString(explicitFlags["path"], *pathFlag, envPath, resolvedDefault, getenv, envVars)
 	outputDir, err := resolveOutputDir(rawPath, pathSrc, homeDir, envDir)
 	if err != nil {
 		return Config{}, err

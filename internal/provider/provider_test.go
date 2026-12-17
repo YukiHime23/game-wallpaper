@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,12 @@ type stubFetcher struct {
 
 func (s stubFetcher) Fetch(context.Context, string) ([]byte, error) {
 	return s.body, s.err
+}
+
+type funcFetcher func(ctx context.Context, rawURL string) ([]byte, error)
+
+func (f funcFetcher) Fetch(ctx context.Context, rawURL string) ([]byte, error) {
+	return f(ctx, rawURL)
 }
 
 func TestAetherGazer_FetchItems(t *testing.T) {
@@ -90,11 +97,62 @@ func TestMahjongSoul_FetchItems(t *testing.T) {
 	}, items)
 }
 
+func TestAzurLaneComic_FetchItems(t *testing.T) {
+	p := NewAzurLaneComic()
+	assert.Equal(t, "azurlane", p.Name())
+	assert.Equal(t, "azurlane", p.GameID())
+	assert.Equal(t, "AzurLane_Comic", p.DefaultFolder())
+
+	payload := `{"retcode":2000,"data":{"pageCountNum":2,"comicList":[
+		{"_id":"c19","chapters":19,"title":"Chapter 19","comic":["azurlane_4koma_web/comic/1.jpg","","azurlane_4koma_web/comic/2.png"]},
+		{"_id":"c18","chapters":18,"title":"Chapter: 18?","comic":["https://cdn.example/3.jpg"]}
+	]}}`
+
+	items, err := p.FetchItems(context.Background(), stubFetcher{body: []byte(payload)})
+	require.NoError(t, err)
+	assert.Equal(t, []Item{
+		{IDGallery: "c19_01", URL: "https://webusstatic.yo-star.com/azurlane_4koma_web/comic/1.jpg", FileName: "01", SubDir: "Chapter_19", Type: "comic"},
+		{IDGallery: "c19_03", URL: "https://webusstatic.yo-star.com/azurlane_4koma_web/comic/2.png", FileName: "03", SubDir: "Chapter_19", Type: "comic"},
+		{IDGallery: "c18_01", URL: "https://cdn.example/3.jpg", FileName: "01", SubDir: "Chapter__18_", Type: "comic"},
+	}, items)
+}
+
+func TestAzurLaneComic_PaginationAndAPIRetcodeError(t *testing.T) {
+	p := NewAzurLaneComic()
+	var requestedPages []string
+	fetcher := funcFetcher(func(_ context.Context, rawURL string) ([]byte, error) {
+		u, err := url.Parse(rawURL)
+		require.NoError(t, err)
+		page := u.Query().Get("pageIndex")
+		requestedPages = append(requestedPages, page)
+		if page == "1" {
+			return []byte(`{"retcode":2000,"data":{"pageCountNum":3,"comicList":[
+				{"_id":"c3","chapters":3,"title":"Chapter 03","comic":["a/3.jpg"]},
+				{"_id":"c2","chapters":2,"title":"Chapter 02","comic":["a/2.jpg"]}
+			]}}`), nil
+		}
+		return []byte(`{"retcode":2000,"data":{"pageCountNum":3,"comicList":[
+			{"_id":"c1","chapters":1,"title":"Chapter 01","comic":["a/1.jpg"]}
+		]}}`), nil
+	})
+
+	items, err := p.FetchItems(context.Background(), fetcher)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1", "2"}, requestedPages)
+	assert.Len(t, items, 3)
+	assert.Equal(t, "c1_01", items[2].IDGallery)
+
+	_, err = p.FetchItems(context.Background(), stubFetcher{body: []byte(`{"retcode":5002,"msg":"invalid type"}`)})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "5002")
+}
+
 func TestProviders_Errors(t *testing.T) {
 	providers := []Provider{
 		NewAetherGazer(),
 		NewArknights(),
 		NewAzurLane(),
+		NewAzurLaneComic(),
 		NewMahjongSoul(),
 	}
 	for _, p := range providers {

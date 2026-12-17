@@ -42,8 +42,6 @@ type Summary struct {
 
 // RunCLI executes the full CLI lifecycle for a game provider and returns a process exit code.
 func RunCLI(p provider.Provider, args []string) int {
-	logger := log.New(os.Stdout, "", log.LstdFlags)
-
 	cfg, err := config.Load(p.Name(), args, p.DefaultFolder())
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -52,6 +50,12 @@ func RunCLI(p provider.Provider, args []string) int {
 		log.Printf("Configuration error: %v", err)
 		return 1
 	}
+	return RunCLIWithConfig(p, cfg)
+}
+
+// RunCLIWithConfig executes the CLI lifecycle using a pre-loaded Config and returns a process exit code.
+func RunCLIWithConfig(p provider.Provider, cfg config.Config) int {
+	logger := log.New(os.Stdout, "", log.LstdFlags)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
