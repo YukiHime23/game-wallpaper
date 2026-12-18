@@ -81,7 +81,7 @@ func RunCLIWithConfig(p provider.Provider, cfg config.Config) int {
 	return 0
 }
 
-// Run fetches wallpaper items for p, skips existing entries, and downloads remaining items concurrently.
+// Run streams items page-by-page from p, skips existing entries, and downloads remaining items concurrently.
 func Run(
 	ctx context.Context,
 	p provider.Provider,
@@ -98,35 +98,20 @@ func Run(
 		return Summary{}, fmt.Errorf("create output directory %q: %w", cfg.OutputDir, err)
 	}
 
-	items, err := p.FetchItems(ctx, dl)
-	if err != nil {
-		return Summary{}, err
-	}
-
 	existing, err := st.ExistingKeys(ctx, p.GameID())
 	if err != nil {
 		return Summary{}, err
 	}
 
-	pending := filterPending(items, existing)
-	summary := Summary{
-		Total:   len(items),
-		Skipped: len(items) - len(pending),
-	}
-
-	if len(pending) == 0 {
-		logger.Printf("[%s] total=%d downloaded=0 skipped=%d failed=0", p.Name(), summary.Total, summary.Skipped)
-		return summary, nil
+	seen := make(map[store.Key]struct{}, len(existing))
+	for k := range existing {
+		seen[k] = struct{}{}
 	}
 
 	workers := cfg.Workers
 	if workers < 1 {
 		workers = 1
 	}
-	if workers > len(pending) {
-		workers = len(pending)
-	}
-
 	queueSize := cfg.QueueSize
 	if queueSize < 1 {
 		queueSize = 1
@@ -179,42 +164,42 @@ func Run(
 		}()
 	}
 
-enqueueLoop:
-	for _, item := range pending {
+	var total, skipped int
+	streamErr := p.StreamItems(ctx, dl, func(item provider.Item) bool {
+		total++
+		k := store.Key{IDGallery: item.IDGallery, Type: item.Type}
+		if _, ok := seen[k]; ok {
+			skipped++
+			return true
+		}
+		seen[k] = struct{}{}
+
 		select {
 		case <-ctx.Done():
-			break enqueueLoop
+			return false
 		case queue <- item:
+			return true
 		}
-	}
+	})
+
 	close(queue)
 	wg.Wait()
 
-	summary.Downloaded = int(downloaded.Load())
-	summary.Failed = int(failed.Load())
+	summary := Summary{
+		Total:      total,
+		Skipped:    skipped,
+		Downloaded: int(downloaded.Load()),
+		Failed:     int(failed.Load()),
+	}
 
 	logger.Printf(
 		"[%s] total=%d downloaded=%d skipped=%d failed=%d",
 		p.Name(), summary.Total, summary.Downloaded, summary.Skipped, summary.Failed,
 	)
 
+	if streamErr != nil && !errors.Is(streamErr, context.Canceled) && !errors.Is(streamErr, context.DeadlineExceeded) {
+		return summary, streamErr
+	}
+
 	return summary, nil
-}
-
-func filterPending(items []provider.Item, existing map[store.Key]struct{}) []provider.Item {
-	seen := make(map[store.Key]struct{}, len(existing)+len(items))
-	for k := range existing {
-		seen[k] = struct{}{}
-	}
-
-	pending := make([]provider.Item, 0, len(items))
-	for _, item := range items {
-		k := store.Key{IDGallery: item.IDGallery, Type: item.Type}
-		if _, ok := seen[k]; ok {
-			continue
-		}
-		seen[k] = struct{}{}
-		pending = append(pending, item)
-	}
-	return pending
 }

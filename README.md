@@ -15,11 +15,16 @@ CLI tools to download official wallpapers from Yostar game websites with SQLite 
 
 ### Arknights
 - Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/arknights@latest`
-- Run: `arknights --path="Arknight_Wallpaper"`
+- Run wallpapers: `arknights --path="Arknight_Wallpaper"`
+- Run sticker packs: `arknights --stickers` (downloads `.zip` packs to `$HOME/Arknights_Stickers`)
 
 ### Mahjong Soul
 - Install: `go install github.com/YukiHime23/go-wallpaper-yostar/cmd/mahjongsoul@latest`
-- Run: `mahjongsoul --path="MahjongSoul_Wallpaper"`
+- Run wallpapers: `mahjongsoul --path="MahjongSoul_Wallpaper"`
+- Run comics: `mahjongsoul --comic` (defaults to `$HOME/MahjongSoul_Comic`)
+- Run birthday art: `mahjongsoul --art` (downloads banners and `.zip` archives to `$HOME/MahjongSoul_Art`)
+
+> Paginated APIs stream page-by-page (`pageNum`/`size=50`) directly into the download worker pool (except Aether Gazer, which fetches with `size=999`).
 
 ## Configuration
 

@@ -18,7 +18,7 @@ const (
 	defaultBackoff    = 500 * time.Millisecond
 )
 
-var knownImageExts = map[string]struct{}{
+var knownFileExts = map[string]struct{}{
 	".jpg":  {},
 	".jpeg": {},
 	".png":  {},
@@ -27,6 +27,7 @@ var knownImageExts = map[string]struct{}{
 	".bmp":  {},
 	".avif": {},
 	".svg":  {},
+	".zip":  {},
 }
 
 // Option customizes a Client.
@@ -301,7 +302,7 @@ func knownExt(name string) string {
 	if ext == "" {
 		return ""
 	}
-	if _, ok := knownImageExts[strings.ToLower(ext)]; ok {
+	if _, ok := knownFileExts[strings.ToLower(ext)]; ok {
 		return ext
 	}
 	return ""
@@ -322,6 +323,8 @@ func extFromContentType(contentType string) string {
 		return ".bmp"
 	case strings.Contains(ct, "avif"):
 		return ".avif"
+	case strings.Contains(ct, "zip"):
+		return ".zip"
 	default:
 		return ""
 	}

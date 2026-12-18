@@ -24,9 +24,9 @@ func TestRun_EndToEndDedupAndPartialFailure(t *testing.T) {
 	var srvURL string
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"code":0,"data":{"rows":[
-			{"id":1,"title":"Wall1","creator":"Art1","contentImg":"%s/img/1.jpg","mobileContentImg1":"%s/img/1m.png"},
-			{"id":2,"title":"Wall2","creator":"Art2","contentImg":"%s/img/missing.jpg","mobileContentImg1":""}
+		fmt.Fprintf(w, `{"errorCode":"0","data":{"total":2,"records":[
+			{"id":1,"brief":"Wall1","pcUrl":"%s/img/1.jpg","h5Url":"%s/img/1m.png"},
+			{"id":2,"brief":"Wall2","pcUrl":"%s/img/missing.jpg","h5Url":""}
 		]}}`, srvURL, srvURL, srvURL)
 	})
 	mux.HandleFunc("/img/1.jpg", func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +57,7 @@ func TestRun_EndToEndDedupAndPartialFailure(t *testing.T) {
 		IDGallery: "1",
 		Game:      "aether_gazer",
 		Type:      "wallpaper",
-		FileName:  "Wall1(Art1).jpg",
+		FileName:  "Wall1_1.jpg",
 		URL:       srvURL + "/img/1.jpg",
 	}))
 
@@ -76,7 +76,7 @@ func TestRun_EndToEndDedupAndPartialFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Summary{Total: 3, Skipped: 1, Downloaded: 1, Failed: 1}, sum)
 
-	mobileData, err := os.ReadFile(filepath.Join(outDir, "mobileContentImg", "Wall1(Art1).png"))
+	mobileData, err := os.ReadFile(filepath.Join(outDir, "mobileContentImg", "Wall1_1.png"))
 	require.NoError(t, err)
 	assert.Equal(t, []byte("png-bytes"), mobileData)
 
@@ -84,6 +84,110 @@ func TestRun_EndToEndDedupAndPartialFailure(t *testing.T) {
 	sum2, err := Run(ctx, p, st, dl, cfg, logger)
 	require.NoError(t, err)
 	assert.Equal(t, Summary{Total: 3, Skipped: 2, Downloaded: 0, Failed: 1}, sum2)
+}
+
+func TestRun_StreamingPaginationAndZipArt(t *testing.T) {
+	var srvURL string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/birthday/list", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("pageIndex") == "1" {
+			fmt.Fprintf(w, `{"code":0,"data":{"count":2,"rows":[
+				{"id":72,"title":"Chi Lin","banner":"%s/b72.png","content":"<a href=\"%s/p72.zip\">zip</a>"}
+			]}}`, srvURL, srvURL)
+			return
+		}
+		fmt.Fprintf(w, `{"code":0,"data":{"count":2,"rows":[
+			{"id":71,"title":"Mila","banner":"%s/b71.png","content":"<a href=\"%s/p71.zip\">zip</a>"}
+		]}}`, srvURL, srvURL)
+	})
+	mux.HandleFunc("/b72.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("b72")) })
+	mux.HandleFunc("/p72.zip", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("z72")) })
+	mux.HandleFunc("/b71.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("b71")) })
+	mux.HandleFunc("/p71.zip", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("z71")) })
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	srvURL = srv.URL
+
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "art.db")
+	outDir := filepath.Join(root, "art")
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	dl := downloader.New(srv.Client(), downloader.WithMaxRetries(0), downloader.WithBackoff(time.Millisecond))
+	p := &provider.MahjongSoulArt{APIURL: srvURL + "/api/birthday/list?pageIndex=1&pageNum=1&type=0"}
+	cfg := config.Config{
+		OutputDir: outDir,
+		DBPath:    dbPath,
+		Workers:   2,
+		QueueSize: 4,
+		Timeout:   5 * time.Second,
+	}
+	logger := log.New(io.Discard, "", 0)
+
+	sum, err := Run(ctx, p, st, dl, cfg, logger)
+	require.NoError(t, err)
+	assert.Equal(t, Summary{Total: 4, Skipped: 0, Downloaded: 4, Failed: 0}, sum)
+
+	b72, err := os.ReadFile(filepath.Join(outDir, "Chi_Lin_banner.png"))
+	require.NoError(t, err)
+	assert.Equal(t, []byte("b72"), b72)
+
+	z71, err := os.ReadFile(filepath.Join(outDir, "Mila.zip"))
+	require.NoError(t, err)
+	assert.Equal(t, []byte("z71"), z71)
+
+	sum2, err := Run(ctx, p, st, dl, cfg, logger)
+	require.NoError(t, err)
+	assert.Equal(t, Summary{Total: 4, Skipped: 4, Downloaded: 0, Failed: 0}, sum2)
+}
+
+func TestRun_MidStreamAPIError(t *testing.T) {
+	var srvURL string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("index") == "1" {
+			fmt.Fprintf(w, `{"code":0,"data":{"count":2,"rows":[
+				{"id":1,"title":"Page1","author":"Art","image1":"%s/1.png"}
+			]}}`, srvURL)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	mux.HandleFunc("/1.png", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("page1-ok"))
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	srvURL = srv.URL
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	outDir := t.TempDir()
+	dl := downloader.New(srv.Client(), downloader.WithMaxRetries(0), downloader.WithBackoff(time.Millisecond))
+	p := &provider.Arknights{APIURL: srvURL + "/api?index=1&size=1"}
+	cfg := config.Config{
+		OutputDir: outDir,
+		Workers:   2,
+		QueueSize: 4,
+		Timeout:   5 * time.Second,
+	}
+
+	sum, err := Run(ctx, p, st, dl, cfg, log.New(io.Discard, "", 0))
+	require.Error(t, err)
+	assert.Equal(t, 1, sum.Downloaded)
+
+	got, readErr := os.ReadFile(filepath.Join(outDir, "Page1_(Art).png"))
+	require.NoError(t, readErr)
+	assert.Equal(t, []byte("page1-ok"), got)
 }
 
 func TestRun_FatalAPIFailure(t *testing.T) {
@@ -114,7 +218,7 @@ func TestRun_ContextCanceled(t *testing.T) {
 	var srvURL string
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"code":0,"data":{"rows":[
+		fmt.Fprintf(w, `{"code":0,"data":{"count":1,"rows":[
 			{"id":1,"title":"Slow","pc":"%s/slow.jpg"}
 		]}}`, srvURL)
 	})
@@ -193,7 +297,7 @@ func TestRun_AzurLaneComicEndToEnd(t *testing.T) {
 
 	dl := downloader.New(srv.Client(), downloader.WithMaxRetries(0), downloader.WithBackoff(time.Millisecond))
 	p := &provider.AzurLaneComic{
-		APIURL:       srv.URL + "/api/comic/list?pageIndex=1&pageNum=100&type=1",
+		APIURL:       srv.URL + "/api/comic/list?pageIndex=1&pageNum=50&type=1",
 		AssetBaseURL: srv.URL + "/",
 	}
 	cfg := config.Config{

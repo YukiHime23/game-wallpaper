@@ -59,6 +59,19 @@ func TestResolveFileName(t *testing.T) {
 			requested: "   ",
 			want:      "wallpaper",
 		},
+		{
+			name:      "zip URL extension without double-append",
+			rawURL:    "https://cdn.example.com/stickers/pack.zip",
+			requested: "Taking on Terra's Toughest - 5.zip",
+			want:      "Taking_on_Terra's_Toughest_-_5.zip",
+		},
+		{
+			name:        "falls back to application/zip content-type",
+			rawURL:      "https://cdn.example.com/download?id=99",
+			requested:   "Birthday Pack",
+			contentType: "application/zip",
+			want:        "Birthday_Pack.zip",
+		},
 	}
 
 	for _, tc := range tests {

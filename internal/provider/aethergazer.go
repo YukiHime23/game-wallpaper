@@ -8,23 +8,22 @@ import (
 	"strings"
 )
 
-const defaultAetherGazerAPI = "https://aethergazer.com/api/gallery/list?pageIndex=1&pageNum=12000&type=wallpaper"
+const defaultAetherGazerAPI = "https://us-api.yongshigame.com/game-website-server/pass/game/image/list?websiteId=1&type=gameWallpaper&current=1&size=999"
 
 type aetherGazerResponse struct {
-	Code int `json:"code"`
-	Data struct {
-		Count int                 `json:"count"`
-		Rows  []aetherGazerRecord `json:"rows"`
+	ErrorCode string `json:"errorCode"`
+	Message   string `json:"message"`
+	Data      struct {
+		Total   int                 `json:"total"`
+		Records []aetherGazerRecord `json:"records"`
 	} `json:"data"`
-	Msg string `json:"msg"`
 }
 
 type aetherGazerRecord struct {
-	ID                int    `json:"id"`
-	Title             string `json:"title"`
-	ContentImg        string `json:"contentImg"`
-	MobileContentImg1 string `json:"mobileContentImg1"`
-	Creator           string `json:"creator"`
+	ID    int    `json:"id"`
+	Brief string `json:"brief"`
+	PCURL string `json:"pcUrl"`
+	H5URL string `json:"h5Url"`
 }
 
 // AetherGazer implements Provider for Aether Gazer wallpapers.
@@ -41,40 +40,49 @@ func (p *AetherGazer) Name() string          { return "aethergazer" }
 func (p *AetherGazer) GameID() string        { return "aether_gazer" }
 func (p *AetherGazer) DefaultFolder() string { return "AetherGazer_Wallpaper" }
 
-func (p *AetherGazer) FetchItems(ctx context.Context, fetcher Fetcher) ([]Item, error) {
+func (p *AetherGazer) StreamItems(ctx context.Context, fetcher Fetcher, emit func(Item) bool) error {
 	body, err := fetcher.Fetch(ctx, p.APIURL)
 	if err != nil {
-		return nil, fmt.Errorf("fetch aether gazer wallpapers: %w", err)
+		return fmt.Errorf("fetch aether gazer wallpapers: %w", err)
 	}
 
 	var res aetherGazerResponse
 	if err := json.Unmarshal(body, &res); err != nil {
-		return nil, fmt.Errorf("parse aether gazer JSON: %w", err)
+		return fmt.Errorf("parse aether gazer JSON: %w", err)
+	}
+	if res.ErrorCode != "" && res.ErrorCode != "0" {
+		return fmt.Errorf("aether gazer API error (errorCode=%s): %s", res.ErrorCode, res.Message)
 	}
 
-	items := make([]Item, 0, len(res.Data.Rows)*2)
-	for _, row := range res.Data.Rows {
+	for _, row := range res.Data.Records {
 		id := strconv.Itoa(row.ID)
-		fileName := fmt.Sprintf("%s(%s)", row.Title, row.Creator)
+		fileName := id
+		if brief := strings.TrimSpace(row.Brief); brief != "" {
+			fileName = fmt.Sprintf("%s_%s", brief, id)
+		}
 
-		if u := strings.TrimSpace(row.ContentImg); u != "" {
-			items = append(items, Item{
+		if u := strings.TrimSpace(row.PCURL); u != "" {
+			if !emit(Item{
 				IDGallery: id,
 				URL:       u,
 				FileName:  fileName,
 				SubDir:    "contentImg",
 				Type:      "wallpaper",
-			})
+			}) {
+				return ctx.Err()
+			}
 		}
-		if u := strings.TrimSpace(row.MobileContentImg1); u != "" {
-			items = append(items, Item{
+		if u := strings.TrimSpace(row.H5URL); u != "" {
+			if !emit(Item{
 				IDGallery: id,
 				URL:       u,
 				FileName:  fileName,
 				SubDir:    "mobileContentImg",
 				Type:      "mobile",
-			})
+			}) {
+				return ctx.Err()
+			}
 		}
 	}
-	return items, nil
+	return nil
 }
